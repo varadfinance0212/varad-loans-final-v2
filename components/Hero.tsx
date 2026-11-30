@@ -53,7 +53,7 @@ export default function Hero() {
         <div id="instant-apply" className="apply-card gold-glow">
           <div className="apply-card-head"><span className="form-icon">₹</span><div><h2>Instant Loan Apply</h2><p>Fill your details & we&apos;ll contact you</p></div></div>
           {submitted ? (
-            <div className="success-box"><h3>Thank you!</h3><p>Your enquiry has been noted in this UI preview.</p><a className="primary-cta" href="https://wa.me/918735930758?text=Hello%20Varad%20Loans%20%26%20Finance%20Advisor%2C%20I%20have%20submitted%20a%20loan%20enquiry." target="_blank" rel="noreferrer">WhatsApp Now</a></div>
+            <div className="success-box"><h3>Thank you!</h3><p>Your enquiry has been submitted successfully. Our team will contact you soon.</p><a className="primary-cta" href="https://wa.me/918735930758?text=Hello%20Varad%20Loans%20%26%20Finance%20Advisor%2C%20I%20have%20submitted%20a%20loan%20enquiry." target="_blank" rel="noreferrer">WhatsApp Now</a></div>
           ) : (
             <form onSubmit={submit} className="apply-form">
               <label>Full Name<input required name="name" placeholder="Enter your full name" /></label>
