@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const supabaseKey =
   process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
@@ -9,6 +10,7 @@ const supabase =
   supabaseUrl && supabaseKey
     ? createClient(supabaseUrl, supabaseKey)
     : null;
+
 type FormType = "instant-apply" | "contact" | "cibil";
 
 type Submission = {
@@ -48,6 +50,12 @@ function validate(body: Submission) {
   }
   if (body.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(safe(body.email))) {
     return "Please enter a valid email address.";
+  }
+  if (body.formType === "instant-apply") {
+    const amount = Number(body.amount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return "Please enter a valid loan amount.";
+    }
   }
   if (body.formType === "cibil" && !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(safe(body.pan).toUpperCase())) {
     return "Please enter a valid PAN number.";
@@ -139,48 +147,81 @@ export async function POST(request: Request) {
   try {
     const body = (await request.json()) as Submission;
     const error = validate(body);
-    if (error) return NextResponse.json({ ok: false, error }, { status: 400 });
-// Save website enquiries except Free CIBIL requests
-if (body.formType !== "cibil") {
-  if (!supabase) {
-    return NextResponse.json(
-      { ok: false, error: "Database is not configured." },
-      { status: 503 }
-    );
-  }
+    if (error) {
+      return NextResponse.json({ ok: false, error }, { status: 400 });
+    }
 
-  const { error: dbError } = await supabase
-    .from("loan_enquiries")
-    .insert({
-      full_name: safe(body.name),
-      mobile_number: safe(body.mobile),
-      loan_type: safe(body.loanType) || "General Enquiry",
-      loan_amount: body.amount ? Number(body.amount) : null,
-      message: safe(body.message),
-      status: "New",
-      source: body.formType === "instant-apply"
-        ? "Website - Instant Loan Apply"
-        : "Website - Contact Enquiry",
-    });
+    // Persist Instant Loan Apply and Contact Enquiry only.
+    // Free CIBIL requests intentionally are not stored in Supabase.
+    if (body.formType !== "cibil") {
+      if (!supabase) {
+        return NextResponse.json(
+          { ok: false, error: "Database is not configured." },
+          { status: 503 }
+        );
+      }
 
-  if (dbError) {
-    console.error("Supabase enquiry error:", dbError);
-    return NextResponse.json(
-      { ok: false, error: "Unable to save enquiry." },
-      { status: 500 }
-    );
-  }
-}
-    const [email, whatsapp] = await Promise.all([
+      const { error: dbError } = await supabase
+        .from("loan_enquiries")
+        .insert({
+          full_name: safe(body.name),
+          mobile_number: safe(body.mobile),
+          loan_type: safe(body.loanType) || "General Enquiry",
+          loan_amount: body.amount ? Number(body.amount) : null,
+          city: "Vadodara",
+          message: safe(body.message) || null,
+          status: "New",
+          source: body.formType === "instant-apply"
+            ? "Website - Instant Loan Apply"
+            : "Website - Contact Enquiry",
+        });
+
+      if (dbError) {
+        console.error("Supabase enquiry error:", dbError);
+        return NextResponse.json(
+          { ok: false, error: "Unable to save enquiry. Please try again." },
+          { status: 500 }
+        );
+      }
+
+      // Notifications are best-effort: they must not turn a saved enquiry
+      // into a failed form submission if email/WhatsApp is unconfigured or down.
+      const results = await Promise.allSettled([
+        sendEmail(body),
+        sendWhatsApp(body),
+      ]);
+      const email = results[0].status === "fulfilled"
+        ? results[0].value
+        : { configured: true, sent: false };
+      const whatsapp = results[1].status === "fulfilled"
+        ? results[1].value
+        : { configured: true, sent: false };
+
+      return NextResponse.json({
+        ok: true,
+        saved: true,
+        emailSent: email.sent,
+        whatsappSent: whatsapp.sent,
+      });
+    }
+
+    // CIBIL requests are not stored in Supabase; retain notification-only handling.
+    const results = await Promise.allSettled([
       sendEmail(body),
       sendWhatsApp(body),
     ]);
+    const email = results[0].status === "fulfilled"
+      ? results[0].value
+      : { configured: true, sent: false };
+    const whatsapp = results[1].status === "fulfilled"
+      ? results[1].value
+      : { configured: true, sent: false };
 
     if (!email.configured && !whatsapp.configured) {
       return NextResponse.json(
         {
           ok: false,
-          error: "Notification services are not configured yet.",
+          error: "CIBIL request notifications are not configured yet.",
           code: "NOT_CONFIGURED",
         },
         { status: 503 }
@@ -189,17 +230,19 @@ if (body.formType !== "cibil") {
 
     if (!email.sent && !whatsapp.sent) {
       return NextResponse.json(
-        { ok: false, error: "Notification delivery failed. Please try again." },
+        { ok: false, error: "CIBIL request notification delivery failed. Please try again." },
         { status: 502 }
       );
     }
 
     return NextResponse.json({
       ok: true,
+      saved: false,
       emailSent: email.sent,
       whatsappSent: whatsapp.sent,
     });
-  } catch {
+  } catch (error) {
+    console.error("Website form submission error:", error);
     return NextResponse.json(
       { ok: false, error: "Unable to process the form right now." },
       { status: 500 }
