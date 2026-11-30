@@ -1,39 +1,29 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent } from "react";
 import Link from "next/link";
 import { siteConfig } from "@/lib/site-config";
-import { submitNotification } from "@/lib/submit-notification";
 
 export default function CibilScorePage() {
-  const [submitted, setSubmitted] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState("");
-
-  async function submitRequest(event: FormEvent<HTMLFormElement>) {
+  function submitRequest(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setError("");
-    setSubmitting(true);
     const form = new FormData(event.currentTarget);
-    try {
-      await submitNotification({
-        formType: "cibil",
-        name: String(form.get("name") || ""),
-        mobile: String(form.get("mobile") || ""),
-        email: String(form.get("email") || ""),
-        pan: String(form.get("pan") || "").toUpperCase(),
-      });
-      setSubmitted(true);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to submit the form.");
-    } finally {
-      setSubmitting(false);
-    }
-  }
+    const name = String(form.get("name") || "").trim();
+    const mobile = String(form.get("mobile") || "").trim();
+    const email = String(form.get("email") || "").trim();
 
-  const message = encodeURIComponent(
-    "Hello Varad Loans & Finance Advisor, maine website par Free CIBIL request submit ki hai. Mujhe further assistance chahiye."
-  );
+    // PAN is intentionally not included in the WhatsApp message or sent to the API.
+    const message = [
+      "Hello Varad Loans & Finance Advisor,",
+      "I would like to request Free CIBIL score assistance.",
+      `Name: ${name}`,
+      `Mobile: ${mobile}`,
+      email ? `Email: ${email}` : "",
+    ].filter(Boolean).join("\n");
+
+    const whatsappNumber = `91${siteConfig.phone}`.replace(/\D/g, "");
+    window.location.href = `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(message)}`;
+  }
 
   return (
     <main className="cibil-page">
@@ -48,26 +38,18 @@ export default function CibilScorePage() {
           </p>
 
           <div className="cibil-request-card">
-            {!submitted ? (
-              <form onSubmit={submitRequest} className="cibil-request-form">
-                <label>Full Name<input name="name" required /></label>
-                <label>Mobile Number<input name="mobile" inputMode="numeric" pattern="[0-9]{10}" required /></label>
-                <label>Email Address<input name="email" type="email" required /></label>
-                <label>PAN Number<input name="pan" maxLength={10} required /></label>
-                <button type="submit" disabled={submitting}>{submitting ? "Submitting..." : "Submit CIBIL Request"}</button>{error && <p className="form-error" role="alert">{error}</p>}
-              </form>
-            ) : (
-              <div className="cibil-success" aria-live="polite">
-                <h2>Request Submitted Successfully</h2>
-                <p>
-                  Your request has been recorded in the website flow. For quick
-                  assistance, continue on WhatsApp.
-                </p>
-                <a href={`https://wa.me/91${siteConfig.phone}?text=${message}`}>
-                  WhatsApp Now
-                </a>
-              </div>
-            )}
+            <form onSubmit={submitRequest} className="cibil-request-form">
+              <label>Full Name<input name="name" required minLength={2} /></label>
+              <label>Mobile Number<input name="mobile" inputMode="numeric" pattern="[6-9][0-9]{9}" maxLength={10} required /></label>
+              <label>Email Address<input name="email" type="email" required /></label>
+              <label>PAN Number<input name="pan" maxLength={10} minLength={10} pattern="[A-Za-z]{5}[0-9]{4}[A-Za-z]" required /></label>
+              <button type="submit">Continue on WhatsApp</button>
+            </form>
+            <p className="cibil-privacy-note">
+              Your PAN is not sent through WhatsApp and this request is not stored
+              in the website database. WhatsApp will open with your name, mobile
+              number and email pre-filled. Please review the message and tap Send.
+            </p>
           </div>
 
           <p className="cibil-privacy-note">
